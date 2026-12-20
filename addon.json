@@ -1,0 +1,21 @@
+{
+  "id": "agent-effort",
+  "name": "Agent Effort",
+  "version": "1.0.0",
+  "kind": "CLI",
+  "description": "Check or change this session's reasoning effort: `fh-effort` prints the mode, starting level and offered levels; `fh-effort LEVEL` raises effort for the next calls; `fh-effort auto` returns to the starting level; `fh-effort report` totals calls, reasoning tokens and cost per level.",
+  "when": "Before design, planning, root-cause analysis or a fix that should have worked, when the session runs with Auto reasoning effort; when you want to know which effort the next call will use; after a session to see how effort was spent.",
+  "call": "fh-effort [status] | fh-effort LEVEL | fh-effort auto | fh-effort report | fh-effort doctor   (all take --session DIR; default $FREEHAND_SESSION)",
+  "notes": "A small front end over the effort.request file that FreeHand's runtime reads before its next model call, so it needs a FreeHand whose reasoning effort can be set to Auto (the fork with agent-aware effort). In a session with a fixed effort level, `fh-effort LEVEL` prints the fixed level and exits 1 without changing anything. `fh-effort report` reads the session's log/journal.jsonl and totals model calls, input, cached and output tokens, reasoning tokens and cost per effort level.",
+  "bin": {
+    "fh-effort": [
+      "${python}",
+      "${addon}/fh_effort.py"
+    ]
+  },
+  "requires": {
+    "commands": [
+      "freehand"
+    ]
+  }
+}
