@@ -2,9 +2,11 @@
 """Runnable example for agent-aware reasoning effort.
 
 Runs a real FreeHand runtime against a tiny project with a failing check, with a scripted stand-in for the model
-(no API key, no network). The script plays a model that starts at effort low, fails twice, is shown by the harness
-that it is now at medium, raises its own effort with `freehand effort high`, fixes the bug, and goes back down with
-`freehand effort auto`.
+(no API key, no network). The session is at effort auto with its starting level at medium (a stored `low` base is
+lifted to the floor). The script plays a model that gets one rung above the base for the first call of a
+multi-line request, keeps failing while the harness holds it at high, asks for high explicitly with
+`fh-effort high` before the real fix, asks for `low` (below the starting level, allowed) for the routine re-check,
+and goes back to medium with `fh-effort auto`.
 
 Needs FreeHand installed with the agent-aware effort runtime (the fork). Run it with FreeHand's Python:
 
@@ -23,8 +25,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-TASK = "Make check.py pass."
+TASK = (
+    "check.py fails on the 1999-cent invoice: with_tax(1999, 0.07) should be 2139 but comes out 2138.\n"
+    "Find the cause in invoices.py and fix it so every case in check.py passes.\n"
+    "Reply with one line saying what was wrong; leave the rest of the module as it is."
+)
 LEVELS = ["low", "medium", "high", "xhigh", "max"]
+EFFORT = "fh-effort" if shutil.which("fh-effort") else "freehand effort"
 Q = chr(34)
 WRONG_FIX = ("python -c " + Q + "import pathlib; p = pathlib.Path('invoices.py'); p.write_text(p.read_text()"
              ".replace('cents + int(cents * rate)', 'int(cents * (1 + rate))'))" + Q)
@@ -36,8 +43,10 @@ FIX = ("python -c " + Q + "import pathlib; p = pathlib.Path('invoices.py'); p.wr
 SCRIPT = [
     {"tools": ["python check.py"]},
     {"tools": [WRONG_FIX + " && python check.py"]},
-    {"tools": ["freehand effort high && " + FIX + " && python check.py"]},
-    {"tools": ["freehand effort auto"]},
+    {"tools": [EFFORT + " high && " + FIX + " && python check.py"]},
+    {"tools": [EFFORT + " low"]},
+    {"tools": ["python check.py"]},
+    {"tools": [EFFORT + " auto"]},
     {"reply": "Fixed with_tax: int() cut the tax down to the cent, so 1999 cents at 7% came out one cent low. "
               "It rounds to the nearest cent now, check.py passes, and the session is back at its starting effort."},
 ]
@@ -116,7 +125,7 @@ class ScriptedChat:
         usage = {"prompt_tokens": 1200 + 220 * k, "completion_tokens": reasoning + 8 + len(text) // 4,
                  "prompt_tokens_details": {"cached_tokens": 900 + 180 * k},
                  "completion_tokens_details": {"reasoning_tokens": reasoning}}
-        chunks.append({"choices": [], "usage": usage, "model": body.get("model") or "scripted-demo"})
+        chunks.append({"choices": [], "usage": usage, "model": body.get("model") or "gpt-5-demo"})
         handler.send_response(200)
         handler.send_header("Content-Type", "text/event-stream")
         handler.end_headers()
@@ -142,7 +151,7 @@ def build_session(root: Path, api_base: str) -> tuple[Path, Path]:
     (work / "invoices.py").write_text(INVOICES, encoding="utf-8")
     (work / "check.py").write_text(CHECK, encoding="utf-8")
     cfg = {
-        "api_base": api_base, "provider": "openai-chat", "model": "scripted-demo",
+        "api_base": api_base, "provider": "openai-chat", "model": "gpt-5-demo",
         "workdir": str(work), "bash_timeout_s": 60, "api_key_env": None,
         "reasoning_effort": "auto", "effort_auto_base": "low", "effort_auto_levels": LEVELS,
         "pricing_per_token": {"input": 3e-6, "cached_input": 3e-7, "output": 15e-6},
@@ -242,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
         srv.close()
     print("FreeHand agent-effort demo  (scripted model, synthetic project, no API key)")
     print()
-    print("config: reasoning_effort = auto, starts at low, offered low / medium / high / xhigh / max")
+    print("config: reasoning_effort = auto, starts at medium, offered low / medium / high / xhigh / max "
+          "(a stored base of low is lifted to medium)")
     print("task:   " + TASK + "   (a synthetic project in a temp directory)")
     print()
     for block in story(session):

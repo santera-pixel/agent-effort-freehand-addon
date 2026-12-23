@@ -1,32 +1,39 @@
 # Agent Effort — FreeHand add-on
 
-![A scripted FreeHand session at reasoning effort auto: it starts at low, the harness raises it to medium after two failed checks, the model runs "freehand effort high", fixes the bug and runs "freehand effort auto"](docs/images/terminal.png)
+![A scripted FreeHand session at reasoning effort auto: it starts at medium, the first call after a multi-line request opens at high, a failed check keeps the next call at high, the model asks for high, fixes the bug, asks for low for the routine re-check and returns to auto](docs/images/terminal.png)
 
-*A FreeHand session starts at the lowest reasoning effort and moves up only while the work is hard.*
+*A FreeHand session at reasoning effort `auto` starts at medium, the harness raises it when commands fail, and the agent can ask for a higher or lower level as the work changes.*
 
 ## What it is
 
 Reasoning models have an effort dial. Low is fast and cheap; high thinks longer before it answers. Most tasks need
 both: many small steps, and a few moments where a wrong answer costs more than the extra tokens.
 
-With **agent-aware effort**, a FreeHand session runs at effort `auto` and starts at the lowest level the model takes.
-The agent can raise its own effort for design, for finding the cause of a confusing failure, or for a fix that should
-have worked:
+With **agent-aware effort**, a FreeHand session runs at effort `auto`. Every call starts at the session's base
+level — `medium`, the lowest level the model offers at or above the auto floor — and the agent can move it for the
+rest of the current user request:
 
 ```
 freehand effort high     # the next calls think harder
+freehand effort low      # a routine stretch below the starting level
 freehand effort auto     # back to the starting level
 ```
 
-The status line the harness adds after every turn says which effort that call used:
+Any offered level is accepted, lower ones included: the agent decides what the work is worth. `auto` returns to
+the base, and a new user message resets to `auto` as well. The status line the harness adds after every turn says
+which effort that call used:
 
 ```
-[harness] turn 3 | ... | effort auto (medium, after failures) | ...
-[harness] turn 4 | ... | effort auto (high, requested) | ...
+[harness] turn 1 | ... | effort auto (high, new request) | ...
+[harness] turn 2 | ... | effort auto (high, after failures) | ...
+[harness] turn 3 | ... | effort auto (high, requested) | ...
+[harness] turn 5 | ... | effort auto (low, requested) | ...
+[harness] turn 7 | ... | effort auto (medium) | ...
 ```
 
-If the agent doesn't raise it by itself, the harness does after repeated failing commands, and drops back when the
-work is clean again.
+If the agent doesn't raise it by itself, the harness does: the first call after a substantial user message opens one
+level up, a failed command puts the next call one level up, and a clean turn brings it back. The full rules are in
+[docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 Agent-aware effort lives in the [FreeHand fork](https://github.com/santera-pixel/FreeHand/blob/main/docs/fork.md).
 This add-on puts a small command around it, `fh-effort`, and a demo you can run in a few seconds.
@@ -36,16 +43,18 @@ This add-on puts a small command around it, `fh-effort`, and a demo you can run 
 `fh-effort` — every verb takes `--session DIR` (default: `$FREEHAND_SESSION`, which is set inside the agent's shell):
 
 - `fh-effort` — the mode, the starting level, the offered levels, and any pending request.
-- `fh-effort high` — ask for a level on the next calls (`low`, `medium`, `high`, `xhigh`, `max`).
-- `fh-effort auto` — go back to the session's starting level.
+- `fh-effort high` — ask for any offered level on the next calls (`low`, `medium`, `high`, `xhigh`, `max`); a level
+  below the starting level is allowed and holds for the rest of the user request.
+- `fh-effort auto` — go back to the session's starting level (`medium` by default).
 - `fh-effort report` — model calls, input, cached, output and reasoning tokens, and cost per effort level.
 - `fh-effort doctor` — check that this session is `auto` and its runtime reads effort requests.
 
 Plus:
 
 - an add-on card in the model's capability list, so it knows `fh-effort` exists;
-- `examples/demo.py` — a real runtime session with a scripted model and no API key: a failing check, a quick fix
-  that fails again, the harness escalates to medium, the model raises to high, fixes the bug and goes back to low;
+- `examples/demo.py` — a real runtime session with a scripted model and no API key: the request opens at high, a
+  failed check keeps it at high, the model asks for high and fixes the bug, asks for low for the routine re-check,
+  then returns to auto;
 - [docs/TECHNICAL.md](docs/TECHNICAL.md) — the `effort.request` protocol, config keys, exit codes, report columns.
 
 ## Install

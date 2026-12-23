@@ -24,7 +24,7 @@ def test_status_auto_prints_mode_base_and_offered(tmp_path, capsys):
     assert fh_effort.main(["--session", str(home)]) == 0
     out = capsys.readouterr().out
     assert "reasoning effort: auto" in out
-    assert "starts at: low" in out
+    assert "starts at: medium" in out          # the stored low base is lifted to the auto floor
     assert "offered: low, medium, high, xhigh, max" in out
 
 
@@ -70,8 +70,45 @@ def test_unknown_level_lists_the_choices(tmp_path, capsys):
     assert fh_effort.main(["turbo", "--session", str(home)]) == 2
     assert not (home / "effort.request").exists()
     err = capsys.readouterr().err
-    assert "'turbo' is not a reasoning effort this session takes" in err
+    assert "'turbo' is not a reasoning effort this session offers" in err
     assert "low, medium, high, xhigh, max, auto" in err
+
+
+def test_level_below_the_starting_level_is_accepted(tmp_path, capsys):
+    home = session(tmp_path, **AUTO_CFG)
+    assert fh_effort.main(["low", "--session", str(home)]) == 0
+    assert (home / "effort.request").read_text(encoding="utf-8") == "low"
+    assert capsys.readouterr().out.strip() == "reasoning effort: low for the next calls"
+
+
+def test_stored_base_above_the_floor_is_kept(tmp_path, capsys):
+    cfg = dict(AUTO_CFG, effort_auto_base="high")
+    home = session(tmp_path, **cfg)
+    assert fh_effort.main(["--session", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert "starts at: high" in out
+    assert "offered: low, medium, high, xhigh, max" in out
+    assert fh_effort.main(["medium", "--session", str(home)]) == 0
+    assert (home / "effort.request").read_text(encoding="utf-8") == "medium"
+
+
+def test_a_lowered_floor_brings_low_back(tmp_path, capsys):
+    cfg = dict(AUTO_CFG, effort_auto_floor="low")
+    home = session(tmp_path, **cfg)
+    assert fh_effort.main(["--session", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert "starts at: low" in out
+    assert "offered: low, medium, high, xhigh, max" in out
+    assert fh_effort.main(["low", "--session", str(home)]) == 0
+    assert (home / "effort.request").read_text(encoding="utf-8") == "low"
+
+
+def test_base_falls_back_to_the_highest_level_the_model_takes(tmp_path, capsys):
+    home = session(tmp_path, reasoning_effort="auto", effort_auto_levels=["low"])
+    assert fh_effort.main(["--session", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert "starts at: low" in out
+    assert "offered: low" in out
 
 
 def test_session_comes_from_the_environment(tmp_path, monkeypatch, capsys):
@@ -143,7 +180,7 @@ def test_doctor_reports_the_session(tmp_path, capsys):
     home = session(tmp_path, **AUTO_CFG)
     code = fh_effort.main(["doctor", "--session", str(home)])
     out = capsys.readouterr().out
-    assert "mode: auto (starts at low)" in out
+    assert "mode: auto (starts at medium)" in out
     assert "offered: low, medium, high, xhigh, max" in out
     assert "session directory writable: yes" in out
     assert code in (0, 1)

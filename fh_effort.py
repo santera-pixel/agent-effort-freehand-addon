@@ -2,7 +2,7 @@
 """fh-effort: show or change the reasoning effort of a FreeHand session.
 
     fh-effort                 mode, starting level, offered levels, any pending request
-    fh-effort LEVEL           ask for LEVEL on the next calls (low, medium, high, xhigh, max)
+    fh-effort LEVEL           ask for LEVEL on the next calls (any offered level, lower ones included)
     fh-effort auto            go back to the session's starting level
     fh-effort report          model calls, tokens and cost per effort level
     fh-effort doctor          check that this session can take an effort request
@@ -18,6 +18,8 @@ import sys
 from pathlib import Path
 
 AUTO = "auto"
+FLOOR = "medium"                        # auto never starts below this; `effort_auto_floor` in the config lowers it
+LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 USAGE = "usage: fh-effort [status | LEVEL | auto | report | doctor] [--session DIR]"
 
 
@@ -40,9 +42,25 @@ def offered_levels(cfg: dict) -> list[str]:
     return [x for x in levels if x != AUTO and x != "none"]
 
 
+def floor_level(cfg: dict) -> str:
+    """The lowest level auto may use: `effort_auto_floor` when the session sets a valid one, else medium."""
+    floor = str(cfg.get("effort_auto_floor") or FLOOR).strip().lower()
+    return floor if floor in LEVELS and floor != "none" else FLOOR
+
+
 def base_level(cfg: dict, levels: list[str]) -> str:
-    base = str(cfg.get("effort_auto_base") or "").strip().lower()
-    return base or (levels[0] if levels else "")
+    """The level auto starts at, as `freehand.runtime.agent.effort_base` resolves it: `effort_auto_base` when it is
+    at or above the auto floor, else the lowest offered level at or above the floor, else the highest offered level.
+    A session that stored the old `low` base starts at the floor instead."""
+    floor = floor_level(cfg)
+    at = LEVELS.index(floor)
+    stored = str(cfg.get("effort_auto_base") or "").strip().lower()
+    if stored in LEVELS and stored != "none" and LEVELS.index(stored) >= at:
+        return stored
+    above = [x for x in levels if x in LEVELS and LEVELS.index(x) >= at]
+    if above:
+        return above[0]
+    return levels[-1] if levels else floor
 
 
 def mode_of(cfg: dict) -> str:
@@ -72,8 +90,9 @@ def cmd_status(home: Path, cfg: dict) -> int:
             print("  fixed for this session: the agent cannot raise or lower it (pick Auto in the effort selector)")
         return 0
     levels = offered_levels(cfg)
+    base = base_level(cfg, levels)
     print("reasoning effort: auto")
-    print(f"  starts at: {base_level(cfg, levels) or 'unknown'}")
+    print(f"  starts at: {base or 'unknown'}")
     print(f"  offered: {', '.join(levels) if levels else 'unknown'}")
     asked = pending(home)
     if asked:
@@ -90,7 +109,7 @@ def cmd_ask(home: Path, cfg: dict, level: str) -> int:
     levels = offered_levels(cfg)
     if level != AUTO and level not in levels:
         choices = ", ".join([*levels, AUTO]) if levels else AUTO
-        print(f"fh-effort: {level!r} is not a reasoning effort this session takes; use {choices}.", file=sys.stderr)
+        print(f"fh-effort: {level!r} is not a reasoning effort this session offers; use {choices}.", file=sys.stderr)
         return 2
     target = home / "effort.request"
     try:
